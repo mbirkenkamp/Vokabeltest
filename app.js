@@ -25,11 +25,29 @@
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
   // ---------- Vokabeln ----------
-  const VOCAB = (window.VOCAB || []).map(v => Object.assign({}, v, { id: v.unit + '|' + v.en }));
+  // Hochgeladene Units liegen im localStorage; nach jeder Änderung wird neu geladen.
+  const VKEY = 'vocabArena_vocab';
+  let RAW = [];
+  try { RAW = JSON.parse(localStorage.getItem(VKEY)) || []; } catch (e) { /* ignore */ }
+  const saveVocab = list => { localStorage.setItem(VKEY, JSON.stringify(list)); location.reload(); };
+  const VOCAB = RAW.map(v => Object.assign({}, v, { id: v.unit + '|' + v.en }));
   const BY_ID = Object.fromEntries(VOCAB.map(v => [v.id, v]));
-  // Lernstand zu Vokabeln entfernen, die es nicht mehr gibt (z. B. alte Units)
-  ['boxes', 'learned'].forEach(k => { if (S[k]) Object.keys(S[k]).forEach(id => { if (!BY_ID[id]) delete S[k][id]; }); });
-  save();
+
+  // Datei-Inhalt -> Vokabelliste. JSON: [{unit, en, de, example, alsoDe, alsoEn}] oder Sicherung mit "vocab".
+  // Text/CSV: eine Vokabel pro Zeile, "englisch;deutsch;Beispielsatz" (Tab statt ; geht auch).
+  // ponytail: kein echter CSV-Parser – ";" bzw. Tab innerhalb eines Feldes geht nicht, dann JSON nehmen.
+  function parseVocab(text, unit) {
+    let list;
+    try { list = JSON.parse(text); } catch (e) {
+      const sep = text.includes('\t') ? '\t' : ';';
+      list = text.split(/\r?\n/).map(l => l.split(sep).map(c => c.trim().replace(/^"(.*)"$/, '$1')))
+        .filter(c => c[0] && c[1] && !/^(en|englisch|english)$/i.test(c[0]))
+        .map(([en, de, example = '']) => ({ en, de, example }));
+    }
+    if (list && !Array.isArray(list)) list = list.vocab;
+    if (!Array.isArray(list)) return [];
+    return list.filter(v => v && v.en && v.de).map(v => Object.assign({ example: '' }, v, { unit: String(v.unit || unit).trim() }));
+  }
   const UNITS = [...new Set(VOCAB.map(v => v.unit))].sort((a, b) => {
     if (a === 'Demo') return 1; if (b === 'Demo') return -1;
     return a.localeCompare(b, 'de', { numeric: true });
@@ -341,7 +359,7 @@
         <button class="btn gray" data-go="settings">⚙️ Einstellungen</button>
       </div>
       ${hard ? `<p class="center muted" style="margin-top:22px">💡 Du hast <b>${hard}</b> schwierige Vokabeln. Wähle beim Test „Nur schwierige Wörter“, um sie gezielt zu trainieren.</p>` : ''}
-      ${!VOCAB.length ? '<p class="center">Noch keine Vokabeln eingetragen.</p>' : ''}`;
+      ${!VOCAB.length ? '<p class="center">Noch keine Vokabeln. Lade unter <button class="btn sm" data-go="settings">⚙️ Einstellungen</button> eine Unit hoch.</p>' : ''}`;
     bindGo();
     const rs = document.getElementById('resume'); if (rs) rs.onclick = resumePaused;
     const dp = document.getElementById('dropPaused'); if (dp) dp.onclick = () => { if (confirm('Pausierten Test verwerfen?')) { delete S.paused; save(); home(); } };
@@ -781,6 +799,12 @@
         </div>
       </div>
       <div class="panel">
+        <h3>📚 Units</h3>
+        <ul class="list" style="margin:10px 0">${UNITS.map(u => `<li><div class="grow"><b>${esc(u)}</b> · ${unitWords(u).length} Vokabeln</div><button class="btn red sm" data-del="${esc(u)}">🗑️</button></li>`).join('') || '<li>Noch keine Units.</li>'}</ul>
+        <p class="small muted">Datei als JSON oder Text/CSV mit einer Vokabel pro Zeile: <code>englisch;deutsch;Beispielsatz</code>. Eine Unit mit gleichem Namen wird ersetzt, der Lernstand bleibt.</p>
+        <label class="btn blue sm">⬆️ Unit hochladen<input type="file" id="upUnit" accept=".json,.csv,.txt,.tsv,application/json,text/plain,text/csv" style="display:none"></label>
+      </div>
+      <div class="panel">
         <h3>💾 Sicherung</h3>
         <p class="small muted">Dein Fortschritt wird auf diesem iPad gespeichert. Mach ab und zu eine Sicherung, damit nichts verloren geht. Tipp: Die App über „Teilen → Zum Home-Bildschirm“ hinzufügen.</p>
         <div class="row"><button class="btn blue sm" id="exp">⬇️ Sicherung speichern</button>
@@ -788,7 +812,7 @@
       </div>
       <div class="panel">
         <h3>⚠️ Zurücksetzen</h3>
-        <p class="small muted">Löscht alle Tests, XP, Trophäen und Abzeichen.</p>
+        <p class="small muted">Löscht alle Tests, XP, Trophäen und Abzeichen. Die Units bleiben.</p>
         <button class="btn red sm" id="reset">Alles löschen</button>
       </div>
       <p class="center small muted">${VOCAB.length} Vokabeln in ${UNITS.length} Units</p>`;
@@ -797,7 +821,7 @@
     document.getElementById('snd').onclick = () => { st.sound = !st.sound; save(); settings(); };
     document.getElementById('as').onclick = () => { st.autoSpeak = !st.autoSpeak; save(); settings(); };
     document.getElementById('exp').onclick = () => {
-      const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify(Object.assign({}, S, { vocab: RAW }), null, 1)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = 'vocab-arena-sicherung-' + today() + '.json';
       document.body.appendChild(a); a.click(); a.remove();
@@ -810,12 +834,32 @@
         try {
           const d = JSON.parse(r.result);
           if (!d || !Array.isArray(d.tests)) throw new Error();
+          const vocab = d.vocab; delete d.vocab;
           S = Object.assign({}, DEFAULT, d, { settings: Object.assign({}, DEFAULT.settings, d.settings) });
-          save(); toast('Sicherung geladen ✅'); go('home');
+          save();
+          if (Array.isArray(vocab)) saveVocab(vocab); else { toast('Sicherung geladen ✅'); go('home'); }
         } catch (err) { toast('Datei ungültig ❌'); }
       };
       r.readAsText(f);
     };
+    document.getElementById('upUnit').onchange = e => {
+      const f = e.target.files[0]; if (!f) return;
+      f.text().then(text => {
+        const isJson = /^\s*[[{]/.test(text);
+        const name = isJson ? 'Unit' : prompt('Name der Unit?', f.name.replace(/\.\w+$/, ''));
+        if (name === null) return;
+        const list = parseVocab(text, name.trim() || 'Unit');
+        if (!list.length) return toast('Keine Vokabeln in der Datei gefunden ❌');
+        const units = new Set(list.map(v => v.unit));
+        saveVocab(RAW.filter(v => !units.has(v.unit)).concat(list));
+      });
+    };
+    $app.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+      const u = b.dataset.del;
+      if (!confirm(`„${u}“ mit Lernstand löschen?`)) return;
+      unitWords(u).forEach(v => { delete S.boxes[v.id]; delete S.learned[v.id]; });
+      save(); saveVocab(RAW.filter(v => v.unit !== u));
+    });
     document.getElementById('reset').onclick = () => {
       if (confirm('Wirklich ALLES löschen?') && confirm('Sicher? Das kann nicht rückgängig gemacht werden.')) {
         const name = S.name; S = JSON.parse(JSON.stringify(DEFAULT)); S.name = name; save(); go('home');
@@ -824,6 +868,6 @@
   }
 
   // Für Tests in der Konsole
-  window.__vocab = { checkAnswer, findInSentence, alternatives };
+  window.__vocab = { checkAnswer, findInSentence, alternatives, parseVocab };
   go('home');
 })();

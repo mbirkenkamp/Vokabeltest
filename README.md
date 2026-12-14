@@ -3,11 +3,15 @@
 Eine reine Browser-App ohne Server und ohne Build-Schritt, optimiert fürs iPad.
 
 ## Vokabeln
-Alle Vokabeln stehen in `vocab.js`. Jede Vokabel sieht so aus:
-`{ unit: "Unit 3", en: "to explore", de: "erkunden, erforschen", example: "Let's explore the castle." }`
-- Mehrere richtige Antworten trennst du mit `,` `;` oder `/`.
+Vokabeln werden in der App unter **Einstellungen → Units → Unit hochladen** geladen und im Browser (localStorage) gespeichert. Eine Unit mit gleichem Namen wird ersetzt, der Lernstand bleibt erhalten.
+
+Zwei Dateiformate:
+- **JSON**: `[{ "unit": "Unit 3", "en": "to explore", "de": "erkunden, erforschen", "example": "Let's explore the castle." }]` – optional `alsoDe` / `alsoEn` für weitere richtige Bedeutungen. Beispiele liegen in `units/`.
+- **Text/CSV**: eine Vokabel pro Zeile, `englisch;deutsch;Beispielsatz` (oder mit Tab getrennt). Der Unit-Name wird beim Hochladen abgefragt.
+
+Regeln für Antworten:
+- Mehrere richtige Antworten trennst du mit `,` `;` oder `/` (in CSV-Dateien nur `,` oder `/`).
 - Optionale Teile kommen in Klammern, z. B. `(to) go`.
-- Die Units erscheinen automatisch in der Auswahl.
 
 ## Funktionen
 - Auswahl von Unit, Richtung (EN→DE / DE→EN), Spielmodus (Schreiben, Auswahl, Lückentext, Mix) und Anzahl der Fragen
@@ -18,7 +22,7 @@ Alle Vokabeln stehen in `vocab.js`. Jede Vokabel sieht so aus:
 - Auswertung mit Note (1–5), Fehlerliste und einem Button zum Üben der Fehler
 - Alle Tests bleiben unter „Meine Tests“ gespeichert (lokal im Browser), mit Wiederholen-Funktion
 - Karteikarten zum Lernen
-- Sicherung exportieren und importieren (Einstellungen)
+- Sicherung exportieren und importieren (Einstellungen), inklusive der hochgeladenen Units
 
 ## Aufruf
 https://nu8192.github.io/Vokabeltest/
